@@ -68,9 +68,34 @@ class TaroziBogliqTests(TestCase):
         task = self._variable_task()
         result, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, miqdor * 1.25)
         self.assertIsNone(err, err)
+        # Asosiysiz (eski) vazifa — tayyor mahsulotni tortib yakunlanadi.
+        task.material_pickups.update(asosiy=False)
         self._ack_rest(task)
         self.assertEqual(task.status, "materials_ready")
         return task
+
+    def test_bitta_tortish_bilan_yakunlanadi(self):
+        task = self._variable_task()
+        result, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, 10)
+        self.assertIsNone(err, err)
+        self.assertFalse(result["task_done"])  # qadoq hali olinmagan
+        self._ack_rest(task)
+        self.assertEqual(task.status, "done")
+        self.mahsulot.refresh_from_db()
+        self.assertEqual(self.mahsulot.miqdori, 8)  # 10 / 1.25
+        self.assertEqual(task_service.get_pending_output_weighs(self.pazanda, self.company), [])
+        mq = MiqdorQoshish.objects.get(source_task=task)
+        self.assertEqual(mq.jarima_summasi, 0)
+        self.assertEqual([s.dona_soni for s in Serial.objects.filter(batch=mq)], [8])
+
+    def test_boshqa_komponent_bolmasa_enter_bilan_tugaydi(self):
+        MahsulotRetsept.objects.filter(komponent=self.qadoq).delete()
+        task = self._variable_task()
+        result, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, 10)
+        self.assertIsNone(err, err)
+        self.assertTrue(result["task_done"])
+        task.refresh_from_db()
+        self.assertEqual(task.status, "done")
 
     def test_asosiy_tortilgach_qolganlar_hisoblanadi(self):
         ziravor = Mahsulot.objects.create(

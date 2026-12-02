@@ -802,10 +802,12 @@ def agent_weigh_task_pickup(request, pickup_id):
         'pickup_completed': result.get('pickup_completed', True),
         'materials_ready': result['materials_ready'],
         'output_weigh': bool(result.get('tarozi_bogliq')),
+        'task_done': bool(result.get('task_done')),
     }
     if result['materials_ready']:
         keyingi_qadam = (
-            "tayyor mahsulot tarozida tortilishi kutilmoqda." if result.get('tarozi_bogliq')
+            "vazifa yakunlandi." if result.get('task_done')
+            else "tayyor mahsulot tarozida tortilishi kutilmoqda." if result.get('tarozi_bogliq')
             else "\"Ish bitdi\" bosilishi kutilmoqda."
         )
         try:

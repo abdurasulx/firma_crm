@@ -219,7 +219,22 @@ def weigh_main_pickup(task_id, pazanda, company, measured_qty):
     task.rejalashtirilgan_miqdor = round(miqdor, 3)
     task.status = 'claimed' if others else 'materials_ready'
     task.save(update_fields=['rejalashtirilgan_miqdor', 'status'])
-    return {'miqdor': measured_qty, 'materials_ready': not others, 'qolgan': len(others)}, None
+    task_done = not others and _auto_finish_variable_task(task)
+    return {
+        'miqdor': measured_qty, 'materials_ready': not others, 'qolgan': len(others), 'task_done': task_done,
+    }, None
+
+
+def _auto_finish_variable_task(task):
+    """O'zgaruvchan vazifa bitta tortish bilan tugaydi: asosiy komponent
+    tortilib, qolganlari olingach, ishlab chiqarilgan miqdor asosiydan
+    hisoblangan `rejalashtirilgan_miqdor` bo'ladi — tayyor mahsulot
+    qayta tortilmaydi (foydalanuvchi talabi). Asosiysi bo'lmagan eski
+    vazifalar avvalgidek tayyor mahsulotni tortib yakunlanadi."""
+    if not task.ozgaruvchan or not task.material_pickups.filter(asosiy=True).exists():
+        return False
+    _mq, err = finish_weighed_task(task.id, task.pazanda, task.company, task.rejalashtirilgan_miqdor)
+    return err is None
 
 
 def claim_task(kod, pazanda, company):
@@ -360,6 +375,7 @@ def weigh_task_pickup(pickup_id, pazanda, measured_qty):
         pickup.save(update_fields=['poured_qty', 'measured_qty', 'tasdiqlangan', 'tasdiqlangan_at'])
 
         materials_ready = False
+        task_done = False
         # `select_for_update()` shu yerda vazifaning o'zini qulflaydi —
         # aks holda ikkita xom ashyo qatori deyarli bir vaqtda tortilsa
         # (masalan ikkita komponent bo'lgan retsept), ikkalasi ham
@@ -378,6 +394,7 @@ def weigh_task_pickup(pickup_id, pazanda, measured_qty):
             task.status = 'materials_ready'
             task.save(update_fields=['status'])
             materials_ready = True
+            task_done = _auto_finish_variable_task(task)
 
     return {
         'approved': True, 'pour_completed': True, 'pickup_completed': True,
@@ -385,7 +402,8 @@ def weigh_task_pickup(pickup_id, pazanda, measured_qty):
         'poured': new_poured, 'remaining': 0, 'materials_ready': materials_ready,
         # Taroziga bog'liq mahsulot — keyingi qadam veb "Ish bitdi" emas,
         # Desktop Agent'da tayyor mahsulotni tortib Enter bosish.
-        'tarozi_bogliq': materials_ready and task.ozgaruvchan,
+        'tarozi_bogliq': materials_ready and task.ozgaruvchan and not task_done,
+        'task_done': task_done,
     }
 
 

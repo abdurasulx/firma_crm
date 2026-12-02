@@ -1815,7 +1815,11 @@ class EmployeeScanWidget(QWidget):
                 # (159-qadam); QR-yorliqlar shu yerda EMAS, "Ish bitdi"dan
                 # keyingi KEYINGI badge skanida chop etiladi
                 # (`_load_pending_print_batch`).
-                if result.get("output_weigh"):
+                if result.get("task_done"):
+                    # O'zgaruvchan vazifa tugadi — yorlig'i navbatdan chiqadi.
+                    self._pending_print_fetched = False
+                    self._set_weigh_feedback("Vazifa yakunlandi ✓", error=False)
+                elif result.get("output_weigh"):
                     # Taroziga bog'liq mahsulot — "Ish bitdi" yo'q, tayyor
                     # mahsulot shu stansiyada tortilib Enter bilan
                     # yakunlanadi; navbat shu vazifani qayta so'rab oladi.
@@ -2030,7 +2034,10 @@ class EmployeeScanWidget(QWidget):
             # (va tayyor mahsulot tortishini) qayta so'rab oladi.
             self._task_pickups_fetched = False
             self._output_weighs_fetched = False
+            self._pending_print_fetched = False
             matn = f"✓ {result.get('miqdor', 0):g} kg qabul qilindi."
+            if result.get("task_done"):
+                matn += " Vazifa yakunlandi."
             if self._output_live_scale:
                 self._output_awaiting_clear = True
                 self._output_stable_since = time.monotonic()
