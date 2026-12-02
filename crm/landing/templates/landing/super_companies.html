@@ -184,7 +184,7 @@
         <a href="?q={{ q }}&status={{ status_filter }}&page=1" style="width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); text-decoration:none; color:var(--text-main); {% if not page_obj.has_previous %}opacity:.35; pointer-events:none;{% endif %}">
             <i class="fa-solid fa-angles-left" style="font-size:11px;"></i>
         </a>
-        <a href="?q={{ q }}&status={{ status_filter }}&page={{ page_obj.previous_page_number }}" style="width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); text-decoration:none; color:var(--text-main); {% if not page_obj.has_previous %}opacity:.35; pointer-events:none;{% endif %}">
+        <a href="?q={{ q }}&status={{ status_filter }}&page={% if page_obj.has_previous %}{{ page_obj.previous_page_number }}{% else %}1{% endif %}" style="width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); text-decoration:none; color:var(--text-main); {% if not page_obj.has_previous %}opacity:.35; pointer-events:none;{% endif %}">
             <i class="fa-solid fa-angle-left" style="font-size:11px;"></i>
         </a>
         {% for num in page_obj.paginator.page_range %}
@@ -192,7 +192,7 @@
             <a href="?q={{ q }}&status={{ status_filter }}&page={{ num }}" style="width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid {% if num == page_obj.number %}var(--primary){% else %}var(--border){% endif %}; background:{% if num == page_obj.number %}var(--primary){% else %}var(--card-bg){% endif %}; color:{% if num == page_obj.number %}white{% else %}var(--text-main){% endif %}; text-decoration:none; font-size:13px; font-weight:600;">{{ num }}</a>
             {% endif %}
         {% endfor %}
-        <a href="?q={{ q }}&status={{ status_filter }}&page={{ page_obj.next_page_number }}" style="width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); text-decoration:none; color:var(--text-main); {% if not page_obj.has_next %}opacity:.35; pointer-events:none;{% endif %}">
+        <a href="?q={{ q }}&status={{ status_filter }}&page={% if page_obj.has_next %}{{ page_obj.next_page_number }}{% else %}{{ page_obj.number }}{% endif %}" style="width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); text-decoration:none; color:var(--text-main); {% if not page_obj.has_next %}opacity:.35; pointer-events:none;{% endif %}">
             <i class="fa-solid fa-angle-right" style="font-size:11px;"></i>
         </a>
         <a href="?q={{ q }}&status={{ status_filter }}&page={{ page_obj.paginator.num_pages }}" style="width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; border:1px solid var(--border); background:var(--card-bg); text-decoration:none; color:var(--text-main); {% if not page_obj.has_next %}opacity:.35; pointer-events:none;{% endif %}">

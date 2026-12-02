@@ -391,7 +391,7 @@
             <a href="?q={{ q }}&status={{ status_filter }}&page=1" class="page-btn {% if not page_obj.has_previous %}disabled{% endif %}" title="Birinchi">
                 <i class="fa-solid fa-angles-left" style="font-size:11px;"></i>
             </a>
-            <a href="?q={{ q }}&status={{ status_filter }}&page={{ page_obj.previous_page_number }}" class="page-btn {% if not page_obj.has_previous %}disabled{% endif %}">
+            <a href="?q={{ q }}&status={{ status_filter }}&page={% if page_obj.has_previous %}{{ page_obj.previous_page_number }}{% else %}1{% endif %}" class="page-btn {% if not page_obj.has_previous %}disabled{% endif %}">
                 <i class="fa-solid fa-angle-left" style="font-size:11px;"></i>
             </a>
             {% for num in page_obj.paginator.page_range %}
@@ -399,7 +399,7 @@
                 <a href="?q={{ q }}&status={{ status_filter }}&page={{ num }}" class="page-btn {% if num == page_obj.number %}active{% endif %}">{{ num }}</a>
                 {% endif %}
             {% endfor %}
-            <a href="?q={{ q }}&status={{ status_filter }}&page={{ page_obj.next_page_number }}" class="page-btn {% if not page_obj.has_next %}disabled{% endif %}">
+            <a href="?q={{ q }}&status={{ status_filter }}&page={% if page_obj.has_next %}{{ page_obj.next_page_number }}{% else %}{{ page_obj.number }}{% endif %}" class="page-btn {% if not page_obj.has_next %}disabled{% endif %}">
                 <i class="fa-solid fa-angle-right" style="font-size:11px;"></i>
             </a>
             <a href="?q={{ q }}&status={{ status_filter }}&page={{ page_obj.paginator.num_pages }}" class="page-btn {% if not page_obj.has_next %}disabled{% endif %}" title="Oxirgi">
