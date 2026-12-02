@@ -2,13 +2,28 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QHeaderView,
 )
-from PyQt6.QtCore import QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 
 from .. import db
 from ..api_client import fetch_omborlar, ApiError
+from .settings_page import SETTINGS_QSS
 from .warehouse_cameras_dialog import WarehouseCamerasDialog
 
 RECONNECT_RETRY_MS = 5000
+
+WAREHOUSE_QSS = SETTINGS_QSS + """
+QTableWidget {
+    background:#ffffff; border:1px solid #e2e8f0; border-radius:14px;
+    font-size:14px; color:#0f172a; outline:none; gridline-color:transparent;
+    selection-background-color:#ecfdf5; selection-color:#065f46;
+}
+QTableWidget::item { padding:0 14px; border-bottom:1px solid #f1f5f9; }
+QHeaderView { background:transparent; }
+QHeaderView::section {
+    background:#f8fafc; color:#64748b; border:none; border-bottom:1px solid #e2e8f0;
+    padding:12px 14px; font-size:12px; font-weight:700;
+}
+"""
 
 
 class _SyncWorker(QThread):
@@ -68,11 +83,16 @@ class WarehouseListPage(QWidget):
         self._reconnect_timer.setSingleShot(True)
         self._reconnect_timer.timeout.connect(lambda: self.sync_from_server(silent=False))
 
+        self.setObjectName("settingsPage")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(WAREHOUSE_QSS)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(32, 26, 32, 26)
+        layout.setSpacing(10)
 
         header_row = QHBoxLayout()
         title = QLabel("Omborlar")
-        title.setStyleSheet("font-size:18px; font-weight:700;")
+        title.setObjectName("pageTitle")
         header_row.addWidget(title)
         header_row.addStretch(1)
         layout.addLayout(header_row)
@@ -92,8 +112,13 @@ class WarehouseListPage(QWidget):
         # bir-birining ustiga chiqib ko'rinardi (real topilgan vizual
         # xato). Endi mazmuniga qarab avtomatik kenglashadi.
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(3, 160)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(60)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.table.setShowGrid(False)
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         layout.addWidget(self.table)
@@ -161,7 +186,7 @@ class WarehouseListPage(QWidget):
 
             actions = QWidget()
             actions_layout = QHBoxLayout(actions)
-            actions_layout.setContentsMargins(0, 0, 0, 0)
+            actions_layout.setContentsMargins(8, 6, 14, 6)
 
             cam_btn = QPushButton("Kameralar")
             cam_btn.clicked.connect(lambda _, w=wh: self._manage_cameras(w))
@@ -177,7 +202,6 @@ class WarehouseListPage(QWidget):
         # joylashtirilmagan bo'ladi) — shuning uchun barcha qatorlar
         # to'ldirilgandan KEYIN yana bir marta aniq chaqiriladi.
         self.table.resizeColumnToContents(2)
-        self.table.resizeColumnToContents(3)
 
     def _manage_cameras(self, warehouse: db.Warehouse):
         dialog = WarehouseCamerasDialog(warehouse, parent=self)

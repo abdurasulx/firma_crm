@@ -861,6 +861,7 @@ def agent_my_output_weighs(request):
         }
         for p in task_service.get_pending_main_weighs(pazanda, company)
     ]
+    task_service.finish_ready_variable_tasks(pazanda, company)
     tasks = task_service.get_pending_output_weighs(pazanda, company)
     return Response({'vazifalar': asosiylar + [
         {

@@ -213,16 +213,33 @@ def weigh_main_pickup(task_id, pazanda, company, measured_qty):
         actor_user=None, company=company, mahsulot=komponent, event_type='RAW_APPROVED',
         old_qty=old_qty, new_qty=komponent.miqdori, delta=-measured_qty,
     )
+    # Qolgan komponentlar ham shu zahoti, avtomatik ayiriladi — xodim bir
+    # marta tortadi, boshqa hech narsa qilmaydi (foydalanuvchi talabi).
     for k, kerak in others:
-        TaskMaterialPickup.objects.create(task=task, komponent=k, expected_qty=kerak)
+        k = Mahsulot.objects.select_for_update().get(id=k.id)
+        old_qty = k.miqdori
+        k.miqdori = old_qty - kerak
+        k.save(update_fields=['miqdori'])
+        StockHistory.objects.create(
+            actor_user=None, company=company, mahsulot=k, event_type='RAW_APPROVED',
+            old_qty=old_qty, new_qty=k.miqdori, delta=-kerak,
+        )
+        TaskMaterialPickup.objects.create(
+            task=task, komponent=k, expected_qty=kerak, measured_qty=kerak, poured_qty=kerak,
+            tasdiqlangan=True, tasdiqlangan_at=timezone.now(),
+        )
 
     task.rejalashtirilgan_miqdor = round(miqdor, 3)
-    task.status = 'claimed' if others else 'materials_ready'
+    task.status = 'materials_ready'
     task.save(update_fields=['rejalashtirilgan_miqdor', 'status'])
-    task_done = not others and _auto_finish_variable_task(task)
-    return {
-        'miqdor': measured_qty, 'materials_ready': not others, 'qolgan': len(others), 'task_done': task_done,
-    }, None
+    return {'miqdor': measured_qty, 'task_done': _auto_finish_variable_task(task)}, None
+
+
+def finish_ready_variable_tasks(pazanda, company):
+    """Asosiysi allaqachon tortilgan, lekin eski versiyada "tayyor
+    mahsulotni torting" bosqichida qolib ketgan vazifalarni yakunlaydi."""
+    for task in get_pending_output_weighs(pazanda, company):
+        _auto_finish_variable_task(task)
 
 
 def _auto_finish_variable_task(task):

@@ -17,7 +17,7 @@ from .employee_scan_widget import EmployeeScanWidget
 from .settings_page import SettingsPage, _ApiCallWorker
 from .startup_check_page import StartupCheckPage
 
-SCAN_CARD_WIDTH = 460
+SCAN_CARD_WIDTH = 600
 
 HEARTBEAT_INTERVAL_MS = 25_000  # server tomonida AGENT_ONLINE_THRESHOLD_SECONDS=90ga mos, bir necha marta o'tkazib yuborilsa ham bardosh beradigan zaxira bilan
 
@@ -124,13 +124,13 @@ class MainWindow(QMainWindow):
 
         # Sidebar
         sidebar = QWidget()
-        sidebar.setFixedWidth(200)
+        sidebar.setFixedWidth(220)
         sidebar.setStyleSheet("background:#0f172a;")
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(0, 20, 0, 20)
 
         brand = QLabel("StockFirm\nAgent")
-        brand.setStyleSheet("color:white; font-size:16px; font-weight:800; padding:0 16px 20px 16px;")
+        brand.setStyleSheet("color:white; font-size:20px; font-weight:800; padding:4px 22px 22px 22px;")
         sidebar_layout.addWidget(brand)
 
         self.nav_buttons = []
@@ -197,7 +197,9 @@ class MainWindow(QMainWindow):
         # xil hajmda qoplab turadi, faqat `setVisible()` bilan
         # ko'rinish/yashirish boshqariladi.
         self._scan_overlay = QWidget()
-        self._scan_overlay.setStyleSheet("background: rgba(15, 23, 42, 0.55);")
+        self._scan_overlay.setObjectName("scanOverlay")
+        self._scan_overlay.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._scan_overlay.setStyleSheet("#scanOverlay { background: rgba(15, 23, 42, 0.60); }")
         self._scan_overlay.setVisible(False)
         overlay_layout = QVBoxLayout(self._scan_overlay)
         overlay_layout.addStretch(1)
@@ -206,7 +208,9 @@ class MainWindow(QMainWindow):
 
         card = QWidget()
         card.setFixedWidth(SCAN_CARD_WIDTH)
-        card.setStyleSheet("background:white; border-radius:16px;")
+        card.setObjectName("scanCard")
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        card.setStyleSheet("#scanCard { background:#ffffff; border-radius:22px; }")
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(4, 4, 4, 4)
 
@@ -397,9 +401,10 @@ class MainWindow(QMainWindow):
         btn.setCheckable(True)
         btn.setStyleSheet(
             """
-            QPushButton { text-align:left; padding:12px 16px; color:#cbd5e1; background:transparent; border:none; font-size:14px; }
-            QPushButton:checked { background:#1e293b; color:white; font-weight:700; }
+            QPushButton { text-align:left; margin:3px 12px; padding:12px 14px; color:#cbd5e1; background:transparent;
+                          border:none; border-radius:10px; font-size:14px; font-weight:600; }
             QPushButton:hover { background:#1e293b; }
+            QPushButton:checked { background:#10b981; color:white; font-weight:700; }
             """
         )
         self.nav_buttons.append(btn)

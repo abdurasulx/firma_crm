@@ -20,9 +20,10 @@ so'raydi."""
 import time
 
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame
-from PyQt6.QtCore import pyqtSignal, QTimer, QThread
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QThread
 
 from .. import db
+from .settings_page import SETTINGS_QSS
 from ..api_client import fetch_omborlar
 from ..label_printer_service import list_printers, get_printer_status_issue
 from ..network_printer_service import parse_tcp_name, display_name
@@ -189,7 +190,10 @@ class _DeviceProbeWorker(QThread):
 class _CheckRow(QFrame):
     def __init__(self, title: str, parent=None):
         super().__init__(parent)
+        self.setObjectName("card")
         layout = QHBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(14)
         self.icon = QLabel("⏳")
         self.icon.setStyleSheet("font-size:18px;")
         layout.addWidget(self.icon)
@@ -226,11 +230,14 @@ class StartupCheckPage(QWidget):
         self._scanner_checker = scanner_checker
         self._ombor_checker = ombor_checker
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(60, 60, 60, 60)
+        self.setObjectName("settingsPage")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(SETTINGS_QSS)
+        layout.setContentsMargins(60, 50, 60, 50)
         layout.setSpacing(18)
 
         self.title = QLabel("Qurilmalar tekshirilmoqda...")
-        self.title.setStyleSheet("font-size:20px; font-weight:800;")
+        self.title.setStyleSheet("font-size:26px; font-weight:800;")
         layout.addWidget(self.title)
 
         self.desc = QLabel(
@@ -253,12 +260,13 @@ class StartupCheckPage(QWidget):
         layout.addStretch(1)
 
         self.continue_btn = QPushButton()
-        self.continue_btn.setFixedHeight(42)
+        self.continue_btn.setFixedHeight(50)
+        self.continue_btn.setProperty("variant", "primary")
         self.continue_btn.clicked.connect(self._continue_now)
         layout.addWidget(self.continue_btn)
 
         self.settings_btn = QPushButton("⚙ Sozlamalarga o'tish")
-        self.settings_btn.setFixedHeight(42)
+        self.settings_btn.setFixedHeight(50)
         self.settings_btn.setStyleSheet(
             "background:#0f172a; color:white; font-weight:700; border:none; border-radius:8px;"
         )

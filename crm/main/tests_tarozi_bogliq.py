@@ -65,11 +65,13 @@ class TaroziBogliqTests(TestCase):
         task.refresh_from_db()
 
     def _task_with_materials_ready(self, miqdor=5):
-        task = self._variable_task()
-        result, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, miqdor * 1.25)
+        """Eski versiyada boshlangan (asosiysi yo'q) vazifa — tayyor
+        mahsulotni tortib yakunlanadi."""
+        task, err, _ = task_service.create_production_task(
+            self.company, self.mahsulot, miqdor, timezone.localdate(), self.ega, pazanda=self.pazanda,
+        )
         self.assertIsNone(err, err)
-        # Asosiysiz (eski) vazifa — tayyor mahsulotni tortib yakunlanadi.
-        task.material_pickups.update(asosiy=False)
+        ProductionTask.objects.filter(id=task.id).update(ozgaruvchan=True)
         self._ack_rest(task)
         self.assertEqual(task.status, "materials_ready")
         return task
@@ -78,15 +80,27 @@ class TaroziBogliqTests(TestCase):
         task = self._variable_task()
         result, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, 10)
         self.assertIsNone(err, err)
-        self.assertFalse(result["task_done"])  # qadoq hali olinmagan
-        self._ack_rest(task)
+        self.assertTrue(result["task_done"])
+        task.refresh_from_db()
         self.assertEqual(task.status, "done")
-        self.mahsulot.refresh_from_db()
-        self.assertEqual(self.mahsulot.miqdori, 8)  # 10 / 1.25
-        self.assertEqual(task_service.get_pending_output_weighs(self.pazanda, self.company), [])
+        for obj in (self.mahsulot, self.gosht, self.qadoq):
+            obj.refresh_from_db()
+        self.assertEqual((self.mahsulot.miqdori, self.gosht.miqdori, self.qadoq.miqdori), (8, 90, 49))
         mq = MiqdorQoshish.objects.get(source_task=task)
         self.assertEqual(mq.jarima_summasi, 0)
-        self.assertEqual([s.dona_soni for s in Serial.objects.filter(batch=mq)], [8])
+        self.assertEqual([x.dona_soni for x in Serial.objects.filter(batch=mq)], [8])
+
+    def test_qolib_ketgan_vazifa_ozi_yakunlanadi(self):
+        task = self._variable_task()
+        task.material_pickups.update(tasdiqlangan=True, expected_qty=2, measured_qty=2, poured_qty=2)
+        ProductionTask.objects.filter(id=task.id).update(status="materials_ready", rejalashtirilgan_miqdor=1.6)
+        token = _issue_badge_session_token(self.pz_user, self.company)
+        r = self.client.get("/api/agent/my-output-weighs/", {"session_token": token},
+                            HTTP_AUTHORIZATION="Token agent-token-gosht")
+        self.assertEqual(r.json()["vazifalar"], [])
+        task.refresh_from_db()
+        self.mahsulot.refresh_from_db()
+        self.assertEqual((task.status, self.mahsulot.miqdori), ("done", 1.6))
 
     def test_boshqa_komponent_bolmasa_enter_bilan_tugaydi(self):
         MahsulotRetsept.objects.filter(komponent=self.qadoq).delete()
@@ -275,7 +289,8 @@ class TaroziBogliqTests(TestCase):
         r = self.client.post(
             f"/api/agent/task/{task.id}/main-weigh/", {"session_token": token, "measured_qty": "5"}, **auth)
         self.assertTrue(r.json()["approved"], r.content)
-        self.assertEqual(pickups(), ["Qadoq"])
+        self.assertTrue(r.json()["task_done"])
+        self.assertEqual(pickups(), [])
 
     def test_agent_api_enter_oqimi(self):
         task = self._task_with_materials_ready(miqdor=5)

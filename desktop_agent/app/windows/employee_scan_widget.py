@@ -117,6 +117,14 @@ def _scale_capacity_for_birlik(birlik: str) -> float | None:
     return cap_kg
 
 
+def _style_card(frame, name: str, css: str):
+    """Kartochka uslubi faqat KARTOCHKANING o'ziga beriladi. Nomsiz uslub
+    Qt'da ichidagi har bir yozuvga ham o'tib, ularga keraksiz ramka
+    chizardi."""
+    frame.setObjectName(name)
+    frame.setStyleSheet(f"#{name} {{ {css} }} #{name} QLabel {{ border:none; }}")
+
+
 class _ApiCallWorker(QThread):
     """Har qanday tarmoq chaqiruvini (server sekin javob bersa yoki
     umuman ulanmasa ham) fon oqimida bajaradi.
@@ -309,6 +317,8 @@ class EmployeeScanWidget(QWidget):
         self._session_timer.timeout.connect(self._tick_session)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
 
         self.result_label = QLabel("")
         self.result_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -326,9 +336,7 @@ class EmployeeScanWidget(QWidget):
         layout.addWidget(self.result_label)
 
         self.employee_card = QFrame()
-        self.employee_card.setStyleSheet(
-            "background:white; border:1px solid #e2e8f0; border-radius:10px;"
-        )
+        _style_card(self.employee_card, "employee_card", "background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px;")
         card_layout = QHBoxLayout(self.employee_card)
         self.employee_photo_label = QLabel()
         self.employee_photo_label.setFixedSize(96, 96)
@@ -341,9 +349,9 @@ class EmployeeScanWidget(QWidget):
 
         info_layout = QVBoxLayout()
         self.employee_name_label = QLabel("")
-        self.employee_name_label.setStyleSheet("font-size:18px; font-weight:800; color:#1e293b;")
+        self.employee_name_label.setStyleSheet("font-size:20px; font-weight:800; color:#0f172a;")
         self.employee_lavozim_label = QLabel("")
-        self.employee_lavozim_label.setStyleSheet("font-size:14px; font-weight:600; color:#6366f1;")
+        self.employee_lavozim_label.setStyleSheet("font-size:14px; font-weight:700; color:#059669;")
         self.employee_phone_label = QLabel("")
         self.employee_phone_label.setStyleSheet("font-size:13px; color:#64748b;")
         self.employee_username_label = QLabel("")
@@ -374,9 +382,7 @@ class EmployeeScanWidget(QWidget):
         # Material so'rovi QR kodi skanerlanganda ko'rsatiladigan kartochka
         # (77-qadam) — faqat ma'lumot, sessiya boshlamaydi.
         self.material_request_card = QFrame()
-        self.material_request_card.setStyleSheet(
-            "background:#fff7ed; border:1px solid #fed7aa; border-radius:10px;"
-        )
+        _style_card(self.material_request_card, "material_request_card", "background:#fff7ed; border:1px solid #fed7aa; border-radius:14px;")
         mr_layout = QVBoxLayout(self.material_request_card)
         self.mr_title_label = QLabel("")
         self.mr_title_label.setStyleSheet("font-size:16px; font-weight:800; color:#1e293b;")
@@ -393,10 +399,10 @@ class EmployeeScanWidget(QWidget):
         layout.addWidget(self.material_request_card)
 
         self.session_banner = QFrame()
-        self.session_banner.setStyleSheet("background:#0f172a; border-radius:10px; padding:8px;")
+        _style_card(self.session_banner, "session_banner", "background:#f1f5f9; border-radius:12px;")
         session_layout = QHBoxLayout(self.session_banner)
         self.session_label = QLabel("")
-        self.session_label.setStyleSheet("color:white; font-weight:700; font-size:14px;")
+        self.session_label.setStyleSheet("color:#475569; font-weight:600; font-size:13px;")
         # Uzun ism/lavozim + hisoblagich matni tor kartochkada "Chiqish"
         # tugmasi ustiga chiqib, bir-biriga ustma-ust tushib qolardi
         # (real skrinshotda kuzatilgan) — endi matn ikkinchi qatorga
@@ -406,8 +412,12 @@ class EmployeeScanWidget(QWidget):
         session_layout.addWidget(self.session_label, 1)
         logout_btn = QPushButton("Chiqish")
         logout_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        logout_btn.setStyleSheet(
+            "QPushButton { background:#ffffff; color:#b91c1c; border:1px solid #fecaca; border-radius:8px; "
+            "padding:7px 14px; font-weight:700; } QPushButton:hover { background:#fff1f2; }"
+        )
         logout_btn.clicked.connect(self._end_session)
-        session_layout.addWidget(logout_btn, 0, Qt.AlignmentFlag.AlignTop)
+        session_layout.addWidget(logout_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.session_banner.setVisible(False)
         layout.addWidget(self.session_banner)
 
@@ -431,9 +441,7 @@ class EmployeeScanWidget(QWidget):
         # tashqi brauzer/printerga bog'liq emas. "Davom etish" bosilgandan
         # keyingina "chop etilgan" deb belgilanadi (avtomatik emas).
         self.print_batch_card = QFrame()
-        self.print_batch_card.setStyleSheet(
-            "background:#f0fdf4; border:1px solid #86efac; border-radius:10px;"
-        )
+        _style_card(self.print_batch_card, "print_batch_card", "background:#f0fdf4; border:1px solid #86efac; border-radius:14px;")
         print_batch_outer = QVBoxLayout(self.print_batch_card)
         self.print_batch_title = QLabel("")
         self.print_batch_title.setWordWrap(True)
@@ -480,9 +488,7 @@ class EmployeeScanWidget(QWidget):
 
         # Xom ashyo so'rovini tarozi orqali tekshirib tasdiqlash kartochkasi.
         self.weigh_card = QFrame()
-        self.weigh_card.setStyleSheet(
-            "background:#fff7ed; border:1px solid #fed7aa; border-radius:10px;"
-        )
+        _style_card(self.weigh_card, "weigh_card", "background:#fff7ed; border:1px solid #fed7aa; border-radius:14px;")
         weigh_outer = QVBoxLayout(self.weigh_card)
         weigh_top_row = QHBoxLayout()
         self.weigh_photo_label = QLabel()
@@ -552,33 +558,41 @@ class EmployeeScanWidget(QWidget):
         # `MainWindow.eventFilter` orqali ushlanadi — kiosk qulfi
         # yoqilgan bo'lsa ham ishlaydi.
         self.output_card = QFrame()
-        self.output_card.setStyleSheet(
-            "background:#ecfeff; border:1px solid #67e8f9; border-radius:10px;"
-        )
+        _style_card(self.output_card, "output_card", "background:#f0fdf4; border:1px solid #bbf7d0; border-radius:14px;")
         output_outer = QVBoxLayout(self.output_card)
+        output_outer.setContentsMargins(20, 18, 20, 18)
+        output_outer.setSpacing(10)
         self.output_title_label = QLabel("")
         self.output_title_label.setWordWrap(True)
-        self.output_title_label.setStyleSheet("font-size:15px; font-weight:800; color:#155e75;")
+        self.output_title_label.setStyleSheet("font-size:20px; font-weight:800; color:#064e3b;")
         output_outer.addWidget(self.output_title_label)
         self.output_hint_label = QLabel("")
         self.output_hint_label.setWordWrap(True)
-        self.output_hint_label.setStyleSheet("font-size:13px; font-weight:700; color:#0e7490;")
+        self.output_hint_label.setStyleSheet("font-size:14px; font-weight:600; color:#047857;")
         output_outer.addWidget(self.output_hint_label)
 
-        output_input_row = QHBoxLayout()
-        output_input_row.addWidget(QLabel("Tarozi qiymati:"))
         self.output_input = QLineEdit()
-        self.output_input.setPlaceholderText("tarozi ulanmagan — qo'lda kiriting")
-        self.output_input.setStyleSheet("font-size:22px; font-weight:800; padding:6px;")
-        output_input_row.addWidget(self.output_input, 1)
-        self.output_submit_btn = QPushButton("Tayyor (Enter)")
+        self.output_input.setPlaceholderText("0.00")
+        self.output_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.output_input.setMinimumHeight(110)
+        self.output_input.setStyleSheet(
+            "background:#ffffff; color:#0f172a; border:2px solid #a7f3d0; border-radius:14px; "
+            "font-size:56px; font-weight:800;"
+        )
+        output_outer.addWidget(self.output_input)
+        output_unit_label = QLabel("kg")
+        output_unit_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        output_unit_label.setStyleSheet("font-size:14px; font-weight:700; color:#64748b;")
+        output_outer.addWidget(output_unit_label)
+        self.output_submit_btn = QPushButton("Tayyor — Enter bosing")
+        self.output_submit_btn.setMinimumHeight(54)
         self.output_submit_btn.setStyleSheet(
-            "font-size:15px; font-weight:800; padding:10px 16px; border-radius:10px; "
-            "background:#0891b2; color:#fff; border:none;"
+            "QPushButton { font-size:17px; font-weight:800; border-radius:12px; background:#10b981; "
+            "color:#ffffff; border:none; } QPushButton:hover { background:#059669; } "
+            "QPushButton:disabled { background:#a7f3d0; }"
         )
         self.output_submit_btn.clicked.connect(self.confirm_output_weigh)
-        output_input_row.addWidget(self.output_submit_btn)
-        output_outer.addLayout(output_input_row)
+        output_outer.addWidget(self.output_submit_btn)
 
         self.output_feedback_label = QLabel("")
         self.output_feedback_label.setWordWrap(True)
@@ -595,9 +609,7 @@ class EmployeeScanWidget(QWidget):
         # ko'rsatilgan zahoti avtomatik tasdiqlanadi va Serial QR kodlar
         # (bo'lsa) darhol chop etiladi, xodim faqat kutib turadi.
         self.miqdor_card = QFrame()
-        self.miqdor_card.setStyleSheet(
-            "background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px;"
-        )
+        _style_card(self.miqdor_card, "miqdor_card", "background:#eff6ff; border:1px solid #bfdbfe; border-radius:14px;")
         miqdor_outer = QVBoxLayout(self.miqdor_card)
         miqdor_top_row = QHBoxLayout()
         self.miqdor_photo_label = QLabel()
@@ -628,9 +640,7 @@ class EmployeeScanWidget(QWidget):
         # (foydalanuvchi bilan kelishilgan qaror: sotuv jarayonining o'zi
         # hamon veb-saytda, faqat omborddan yuk olish agentda).
         self.delivery_card = QFrame()
-        self.delivery_card.setStyleSheet(
-            "background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px;"
-        )
+        _style_card(self.delivery_card, "delivery_card", "background:#f0fdf4; border:1px solid #bbf7d0; border-radius:14px;")
         delivery_outer = QVBoxLayout(self.delivery_card)
         delivery_title = QLabel("Yuklama — mahsulot QR kodlarini skanerlang")
         delivery_title.setStyleSheet("font-size:14px; font-weight:800; color:#166534;")
@@ -937,6 +947,7 @@ class EmployeeScanWidget(QWidget):
             worker.start()
 
         self.employee_card.setVisible(True)
+        self.result_label.setVisible(False)  # ism kartochkada bor, takrorlanmasin
 
     def _on_photo_ready(self, content: bytes):
         pixmap = QPixmap()
@@ -956,6 +967,7 @@ class EmployeeScanWidget(QWidget):
             "error": ("#fee2e2", "#b91c1c"),
         }
         bg, fg = colors.get(state, colors["idle"])
+        self.result_label.setVisible(True)
         self.result_label.setStyleSheet(
             f"font-size:16px; font-weight:800; padding:16px; border-radius:10px; background:{bg}; color:{fg};"
         )
@@ -1894,10 +1906,9 @@ class EmployeeScanWidget(QWidget):
 
         birlik = task.get("birlik") or "kg"
         if task.get("tur") == "asosiy":
-            self.output_title_label.setText(f"{task['komponent']} — asosiy mahsulotni torting")
+            self.output_title_label.setText(f"{task['komponent']}ni torting")
             self.output_hint_label.setText(
-                f"\"{task['mahsulot']}\" uchun. Istalgan miqdorni taroziga qo'yib, Enter tugmasini "
-                "bosing — qolgan mahsulotlar shunga qarab hisoblanadi."
+                f"\"{task['mahsulot']}\" uchun. Taroziga qo'ying va Enter bosing — vazifa shu bilan tugaydi."
             )
         else:
             self.output_title_label.setText(f"{task['mahsulot']} — tayyor mahsulotni torting")
@@ -1908,10 +1919,10 @@ class EmployeeScanWidget(QWidget):
         manual = self._output_manual_allowed()
         self.output_input.clear()
         self.output_input.setReadOnly(not manual)
-        self.output_input.setPlaceholderText(
-            "og'irlikni kiriting va Enter bosing" if manual else "tarozidan signal kutilmoqda..."
+        self._set_output_feedback(
+            "Tarozi ulanmagan — og'irlikni qo'lda kiriting." if manual else "Tarozidan signal kutilmoqda...",
+            error=False,
         )
-        self._set_output_feedback("", error=False)
         self.output_submit_btn.setEnabled(True)
         self.output_card.setVisible(True)
         if manual:
@@ -1934,6 +1945,8 @@ class EmployeeScanWidget(QWidget):
             return
         if self._current_output_weigh is None or self._output_submitting:
             return
+        if not self._output_live_scale:
+            self._set_output_feedback("", error=False)
         self._output_live_scale = True
         self.output_input.setReadOnly(True)
         if (
@@ -2234,8 +2247,7 @@ class EmployeeScanWidget(QWidget):
         if not self._session:
             return
         self.session_label.setText(
-            f"Kirgan: {self._session['tuliq_ismi']} ({self._session['lavozim']}) — "
-            f"avtomatik chiqish: {self._session_seconds_left}s"
+            f"Avtomatik chiqish: {self._session_seconds_left} soniya"
         )
 
     def _end_session(self):
