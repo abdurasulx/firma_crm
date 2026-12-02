@@ -962,6 +962,13 @@ class MahsulotRetsept(models.Model):
                    "`norma_miqdor * reja miqdori`.",
     )
 
+    asosiy = models.BooleanField(
+        default=False,
+        help_text="Asosiy o'zgaruvchan komponent (masalan mol tanasi) — \"o'zgaruvchan\" vazifada "
+                   "birinchi bo'lib tarozida istalgan miqdorda tortiladi, qolgan komponentlar shunga "
+                   "qarab hisoblanadi. Bitta mahsulot retseptida faqat BITTA bo'ladi.",
+    )
+
     def kerakli_miqdor(self, mahsulot_miqdori):
         """Shu komponentdan `mahsulot_miqdori` birlik mahsulot uchun qancha kerak."""
         return self.norma_miqdor if self.ozgarmas else self.norma_miqdor * mahsulot_miqdori
@@ -1105,6 +1112,11 @@ class ProductionTask(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='production_tasks')
     mahsulot = models.ForeignKey(Mahsulot, on_delete=models.CASCADE, related_name='production_tasks')
     rejalashtirilgan_miqdor = models.FloatField(help_text="Maqsad miqdor, masalan 100 dona")
+    ozgaruvchan = models.BooleanField(
+        default=False,
+        help_text="O'zgaruvchan vazifa — miqdor oldindan kiritilmaydi (0): asosiy komponent "
+                   "tortilganda hisoblanadi, yakuniy miqdor esa tayyor mahsulot tarozidan olinadi.",
+    )
     qadoq_hajmi = models.PositiveIntegerField(
         null=True, blank=True,
         help_text="Faqat mahsulot serial_granularity='batch' bo'lganda majburiy — 1 QR kod "
@@ -1165,6 +1177,11 @@ class TaskMaterialPickup(models.Model):
     komponent = models.ForeignKey(Mahsulot, on_delete=models.CASCADE, related_name='task_pickuplari')
     expected_qty = models.FloatField(help_text="BOM.norma_miqdor * task.rejalashtirilgan_miqdor")
     measured_qty = models.FloatField(null=True, blank=True)
+    asosiy = models.BooleanField(
+        default=False,
+        help_text="O'zgaruvchan vazifaning asosiy komponenti — kerakli miqdori oldindan ma'lum emas, "
+                   "tarozida istalgancha tortiladi (`task_service.weigh_main_pickup`).",
+    )
     # Tarozi sig'imi cheklangan stansiyalarda `expected_qty` bir necha
     # ketma-ket tortishga (pour) bo'lib tortiladi — har bir tortish
     # `weigh_task_pickup`da shu maydonga qo'shib boriladi, `expected_qty`ga

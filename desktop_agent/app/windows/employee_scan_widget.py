@@ -16,7 +16,7 @@ from ..api_client import (
     fetch_material_requests, weigh_material_request, fetch_miqdor_requests,
     approve_miqdor_qoshish, scan_delivery_serial, finalize_yuklama, toggle_attendance, scan, ApiError,
     weigh_task_pickup, fetch_my_task_pickups, fetch_pending_print_batch, mark_batch_printed,
-    fetch_delivery_requests, report_print_result, fetch_my_output_weighs, submit_output_weigh,
+    fetch_delivery_requests, report_print_result, fetch_my_output_weighs, submit_output_weigh, submit_main_weigh,
 )
 from ..label_printer_service import LabelPrintWorker
 
@@ -271,6 +271,7 @@ class EmployeeScanWidget(QWidget):
         self._current_output_weigh: dict | None = None
         self._output_weighs_fetched = False
         self._output_submitting = False
+        self._output_awaiting_clear = False
         self._output_live_scale = False
         self._output_last_value: float | None = None
         self._output_stable_since = 0.0
@@ -806,6 +807,19 @@ class EmployeeScanWidget(QWidget):
         pickups = info.get("pickups") or []
         for p in pickups:
             p["_kind"] = "task_pickup"
+        if info.get("asosiy_kutilmoqda") and not pickups:
+            # O'zgaruvchan vazifa — avval asosiy xom ashyo tortiladi.
+            # Boshqa kartochka ochiq bo'lsa, navbat o'zi yetib boradi.
+            self._output_weighs_fetched = False
+            self._had_any_request = True
+            self._set_result(f"✓ {info.get('mahsulot', '')} vazifasi olindi.", "success")
+            if (
+                self._session is not None and not self.weigh_card.isVisible()
+                and not self.output_card.isVisible() and not self.miqdor_card.isVisible()
+                and self._pending_print_batch is None
+            ):
+                self._advance_queue()
+            return
         if not pickups:
             self._set_result(
                 f"✓ {info.get('mahsulot', '')} vazifasi olindi — barcha xom ashyo allaqachon tayyor.",
@@ -969,6 +983,7 @@ class EmployeeScanWidget(QWidget):
         self._pending_output_weighs = []
         self._current_output_weigh = None
         self._output_submitting = False
+        self._output_awaiting_clear = False
         self.output_card.setVisible(False)
 
         if info.get("user_type") in ("yetkazib_beruvchi", "savdogar"):
@@ -1874,11 +1889,18 @@ class EmployeeScanWidget(QWidget):
         self._rec_start(f"output-{task['id']}", "tayyor_mahsulot_tortish")
 
         birlik = task.get("birlik") or "kg"
-        self.output_title_label.setText(f"{task['mahsulot']} — tayyor mahsulotni torting")
-        self.output_hint_label.setText(
-            f"Taxminiy reja: {task.get('rejalashtirilgan_miqdor', 0):g} {birlik}. "
-            "Tayyor mahsulotni taroziga qo'yib, Enter tugmasini bosing."
-        )
+        if task.get("tur") == "asosiy":
+            self.output_title_label.setText(f"{task['komponent']} — asosiy mahsulotni torting")
+            self.output_hint_label.setText(
+                f"\"{task['mahsulot']}\" uchun. Istalgan miqdorni taroziga qo'yib, Enter tugmasini "
+                "bosing — qolgan mahsulotlar shunga qarab hisoblanadi."
+            )
+        else:
+            self.output_title_label.setText(f"{task['mahsulot']} — tayyor mahsulotni torting")
+            self.output_hint_label.setText(
+                f"Taxminiy reja: {task.get('rejalashtirilgan_miqdor', 0):g} {birlik}. "
+                "Tayyor mahsulotni taroziga qo'yib, Enter tugmasini bosing."
+            )
         manual = self._output_manual_allowed()
         self.output_input.clear()
         self.output_input.setReadOnly(not manual)
@@ -1895,6 +1917,17 @@ class EmployeeScanWidget(QWidget):
         """Tayyor mahsulot kartochkasi ochiq turganda tarozining jonli
         qiymatini ko'rsatadi. Xom ashyo tortishdan farqli — bu yerda hech
         narsa AVTOMATIK yuborilmaydi, faqat Enter bosilganda."""
+        if self._output_awaiting_clear:
+            # Asosiy xom ashyo hali tarozida — olib tashlanmaguncha keyingi
+            # komponent so'ralmaydi (aks holda uning vazni o'qilib qolardi).
+            now = time.monotonic()
+            if value > SCALE_EMPTY_THRESHOLD_KG:
+                self._output_stable_since = now
+                self._extend_session()
+            elif now - self._output_stable_since >= SCALE_EMPTY_STABLE_SECONDS:
+                self._output_awaiting_clear = False
+                self._after_output_weigh_done()
+            return
         if self._current_output_weigh is None or self._output_submitting:
             return
         self._output_live_scale = True
@@ -1964,8 +1997,9 @@ class EmployeeScanWidget(QWidget):
 
         server_url = db.get_setting("server_url", "")
         token = db.get_setting("agent_token", "")
+        is_main = self._current_output_weigh.get("tur") == "asosiy"
         worker = _ApiCallWorker(
-            submit_output_weigh, server_url, token, self._current_output_weigh["id"],
+            submit_main_weigh if is_main else submit_output_weigh, server_url, token, self._current_output_weigh["id"],
             self._session["session_token"], value,
         )
         worker.succeeded.connect(self._on_output_weigh_resolved)
@@ -1986,10 +2020,25 @@ class EmployeeScanWidget(QWidget):
             self._set_output_feedback(result.get("detail", "Noma'lum xato."), error=True)
             return
 
+        task = self._current_output_weigh or {}
         if self._pending_output_weighs:
-            task = self._pending_output_weighs.pop(0)
-            self._rec_stop(f"output-{task['id']}")
+            self._pending_output_weighs.pop(0)
+            self._rec_stop(f"output-{task.get('id')}")
         self._current_output_weigh = None
+        if task.get("tur") == "asosiy":
+            # Qolgan komponentlar endi serverda hisoblandi — navbat ularni
+            # (va tayyor mahsulot tortishini) qayta so'rab oladi.
+            self._task_pickups_fetched = False
+            self._output_weighs_fetched = False
+            matn = f"✓ {result.get('miqdor', 0):g} kg qabul qilindi."
+            if self._output_live_scale:
+                self._output_awaiting_clear = True
+                self._output_stable_since = time.monotonic()
+                self._set_output_feedback(f"{matn} Endi tarozini bo'shating.", error=False)
+            else:
+                self._set_output_feedback(matn, error=False)
+                QTimer.singleShot(1200, self._after_output_weigh_done)
+            return
         yorliq = " QR-yorliq chop etilmoqda." if result.get("has_labels") else ""
         self._set_output_feedback(
             f"✓ {result.get('miqdor', 0):g} kg qabul qilindi — vazifa yakunlandi.{yorliq}", error=False,
@@ -2198,6 +2247,7 @@ class EmployeeScanWidget(QWidget):
         self._pending_output_weighs = []
         self._current_output_weigh = None
         self._output_submitting = False
+        self._output_awaiting_clear = False
         self._had_any_request = False
         self._delivery_mode_active = False
         self._delivery_cart = {}

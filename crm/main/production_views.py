@@ -13,6 +13,13 @@ from .models import Mahsulot, Serial, ProductionTask, MahsulotRetsept, Pazanda, 
 from .services import task_service
 
 
+def _miqdor_matni(task):
+    if task.ozgaruvchan:
+        return "o'zgaruvchan (miqdor tarozidan olinadi)"
+    birlik = task.mahsulot.turi.nomi if task.mahsulot.turi_id else 'dona'
+    return f"{task.rejalashtirilgan_miqdor:g} {birlik}"
+
+
 def _warehouse_guard(request):
     return request.user.type in ('ega', 'omborchi')
 
@@ -53,8 +60,9 @@ def vazifalar_page(request):
             Mahsulot, id=request.POST.get('mahsulot'), company=request.company,
             warehouse_type='finished', mahsulot_turi='ishlab_chiqariladigan',
         )
+        ozgaruvchan = request.POST.get('miqdor_turi') == 'ozgaruvchan'
         try:
-            rejalashtirilgan_miqdor = float(request.POST.get('rejalashtirilgan_miqdor'))
+            rejalashtirilgan_miqdor = 0 if ozgaruvchan else float(request.POST.get('rejalashtirilgan_miqdor'))
         except (TypeError, ValueError):
             messages.error(request, "Miqdor noto'g'ri kiritildi.")
             return redirect('vazifalar')
@@ -69,6 +77,7 @@ def vazifalar_page(request):
         task, err, needs_confirm = task_service.create_production_task(
             request.company, mahsulot, rejalashtirilgan_miqdor, sana, request.user,
             qadoq_hajmi=qadoq_hajmi, force_uneven_qadoq=force_uneven_qadoq,
+            ozgaruvchan=ozgaruvchan,
         )
         if err:
             if needs_confirm:
@@ -76,7 +85,7 @@ def vazifalar_page(request):
             else:
                 messages.error(request, err)
         else:
-            messages.success(request, f"Vazifa yaratildi: {mahsulot.nomi} — {rejalashtirilgan_miqdor:g} dona.")
+            messages.success(request, f"Vazifa yaratildi: {mahsulot.nomi} — {_miqdor_matni(task)}.")
         return redirect('vazifalar')
 
     # Faqat BOM (retsept) kiritilgan mahsulotlar tanlanishi mumkin —
@@ -159,8 +168,9 @@ def pz_create_task(request):
         Mahsulot, id=request.POST.get('mahsulot'), company=request.company,
         warehouse_type='finished', mahsulot_turi='ishlab_chiqariladigan',
     )
+    ozgaruvchan = request.POST.get('miqdor_turi') == 'ozgaruvchan'
     try:
-        rejalashtirilgan_miqdor = float(request.POST.get('rejalashtirilgan_miqdor'))
+        rejalashtirilgan_miqdor = 0 if ozgaruvchan else float(request.POST.get('rejalashtirilgan_miqdor'))
     except (TypeError, ValueError):
         messages.error(request, "Miqdor noto'g'ri kiritildi.")
         return redirect('main')
@@ -175,6 +185,7 @@ def pz_create_task(request):
     task, err, needs_confirm = task_service.create_production_task(
         request.company, mahsulot, rejalashtirilgan_miqdor, timezone.localdate(),
         request.user, pazanda=pazanda, qadoq_hajmi=qadoq_hajmi, force_uneven_qadoq=force_uneven_qadoq,
+            ozgaruvchan=ozgaruvchan,
     )
     if err:
         if needs_confirm:
@@ -184,7 +195,7 @@ def pz_create_task(request):
     else:
         messages.success(
             request,
-            f"Vazifa yaratildi: {mahsulot.nomi} — {rejalashtirilgan_miqdor:g} dona. "
+            f"Vazifa yaratildi: {mahsulot.nomi} — {_miqdor_matni(task)}. "
             "Endi Desktop Agent'da badge'ingizni skanerlab xom ashyoni tortib oling.",
         )
     return redirect('main')

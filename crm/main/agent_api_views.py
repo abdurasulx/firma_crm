@@ -561,13 +561,14 @@ def _task_scan_response(request, company, task):
     if err:
         return Response({'detail': err}, status=status.HTTP_400_BAD_REQUEST)
 
-    pickups = claimed.material_pickups.filter(tasdiqlangan=False).select_related('komponent', 'komponent__turi')
+    pickups = claimed.material_pickups.filter(tasdiqlangan=False, asosiy=False).select_related('komponent', 'komponent__turi')
     return Response({
         'type': 'task',
         'id': claimed.id,
         'mahsulot': claimed.mahsulot.nomi,
         'rejalashtirilgan_miqdor': claimed.rejalashtirilgan_miqdor,
         'pickups': [_task_pickup_dict(p) for p in pickups],
+        'asosiy_kutilmoqda': claimed.material_pickups.filter(tasdiqlangan=False, asosiy=True).exists(),
     })
 
 
@@ -593,7 +594,7 @@ def agent_my_task_pickups(request):
         return Response({'detail': "Bu foydalanuvchi ishlab chiqaruvchi emas."}, status=status.HTTP_404_NOT_FOUND)
 
     pickups = TaskMaterialPickup.objects.filter(
-        task__company=company, task__pazanda=pazanda, task__status='claimed', tasdiqlangan=False,
+        task__company=company, task__pazanda=pazanda, task__status='claimed', tasdiqlangan=False, asosiy=False,
     ).select_related('komponent', 'komponent__turi', 'task', 'task__mahsulot').order_by('task__created_at')
 
     return Response({'so_rovlar': [_task_pickup_dict(p) for p in pickups]})
@@ -847,9 +848,21 @@ def agent_my_output_weighs(request):
     if err:
         return err
 
-    tasks = task_service.get_pending_output_weighs(pazanda, company)
-    return Response({'vazifalar': [
+    # Avval asosiy xom ashyosi tortilmagan vazifalar ("tur": "asosiy"),
+    # keyin tayyor mahsuloti tortilishi kerak bo'lganlar ("tayyor").
+    asosiylar = [
         {
+            'tur': 'asosiy', 'id': p.task_id, 'mahsulot': p.task.mahsulot.nomi,
+            'komponent': p.komponent.nomi,
+            'birlik': p.komponent.turi.nomi if p.komponent.turi_id else 'kg',
+            'rejalashtirilgan_miqdor': 0,
+        }
+        for p in task_service.get_pending_main_weighs(pazanda, company)
+    ]
+    tasks = task_service.get_pending_output_weighs(pazanda, company)
+    return Response({'vazifalar': asosiylar + [
+        {
+            'tur': 'tayyor',
             'id': t.id,
             'mahsulot': t.mahsulot.nomi,
             'birlik': t.mahsulot.turi.nomi if t.mahsulot.turi_id else 'kg',
@@ -857,6 +870,26 @@ def agent_my_output_weighs(request):
         }
         for t in tasks
     ]})
+
+
+@api_view(['POST'])
+def agent_main_weigh(request, task_id):
+    """O'zgaruvchan vazifaning asosiy xom ashyosi tortilib Enter
+    bosilganda — qolgan komponentlar miqdori shunga qarab hisoblanadi."""
+    company = _company_from_token(request)
+    if not company:
+        return Response({'detail': "Token noto'g'ri yoki topilmadi."}, status=status.HTTP_401_UNAUTHORIZED)
+    pazanda, err = _pazanda_from_session(request, company, request.data.get('session_token'))
+    if err:
+        return err
+    try:
+        measured_qty = float(request.data.get('measured_qty'))
+    except (TypeError, ValueError):
+        return Response({'detail': "'measured_qty' noto'g'ri."}, status=status.HTTP_400_BAD_REQUEST)
+    result, err_msg = task_service.weigh_main_pickup(task_id, pazanda, company, measured_qty)
+    if err_msg:
+        return Response({'approved': False, 'detail': err_msg})
+    return Response({'approved': True, **result})
 
 
 @api_view(['POST'])

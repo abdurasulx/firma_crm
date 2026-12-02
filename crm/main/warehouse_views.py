@@ -228,7 +228,10 @@ def warehouse_product_edit(request, product_id):
                 norma_miqdor = 0
             ozgarmas_raw = request.POST.get('ozgarmas')
             ozgarmas = None if ozgarmas_raw is None else ozgarmas_raw == '1'
-            ok, err = add_retsept_row(request.company, product, komponent, norma_miqdor, ozgarmas=ozgarmas)
+            asosiy = None if ozgarmas_raw is None else ozgarmas_raw == 'asosiy'
+            ok, err = add_retsept_row(
+                request.company, product, komponent, norma_miqdor, ozgarmas=ozgarmas, asosiy=asosiy,
+            )
             if ok:
                 messages.success(request, "Retsept qatori saqlandi.")
             else:

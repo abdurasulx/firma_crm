@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.test import TestCase
 from django.utils import timezone
 
@@ -43,24 +44,113 @@ class TaroziBogliqTests(TestCase):
             warehouse_type="finished", mahsulot_turi="ishlab_chiqariladigan",
             serial_granularity="batch", ishlab_chiqarish_narxi=2000,
         )
-        ok, err = add_retsept_row(self.company, self.mahsulot, self.gosht, 1.0, ozgarmas=False)
+        ok, err = add_retsept_row(self.company, self.mahsulot, self.gosht, 1.25, asosiy=True)
         self.assertTrue(ok, err)
         ok, err = add_retsept_row(self.company, self.mahsulot, self.qadoq, 1, ozgarmas=True)
         self.assertTrue(ok, err)
         ok, err = set_tarozi_bogliq(self.mahsulot, True)
         self.assertTrue(ok, err)
 
-    def _task_with_materials_ready(self, miqdor=5):
+    def _variable_task(self):
         task, err, _ = task_service.create_production_task(
-            self.company, self.mahsulot, miqdor, timezone.localdate(), self.ega, pazanda=self.pazanda,
+            self.company, self.mahsulot, 0, timezone.localdate(), self.ega, pazanda=self.pazanda, ozgaruvchan=True,
         )
         self.assertIsNone(err, err)
-        for pickup in task.material_pickups.all():
+        return task
+
+    def _ack_rest(self, task):
+        for pickup in task.material_pickups.filter(tasdiqlangan=False):
             result = task_service.weigh_task_pickup(pickup.id, self.pazanda, pickup.expected_qty)
             self.assertTrue(result["approved"], result)
         task.refresh_from_db()
+
+    def _task_with_materials_ready(self, miqdor=5):
+        task = self._variable_task()
+        result, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, miqdor * 1.25)
+        self.assertIsNone(err, err)
+        self._ack_rest(task)
         self.assertEqual(task.status, "materials_ready")
         return task
+
+    def test_asosiy_tortilgach_qolganlar_hisoblanadi(self):
+        ziravor = Mahsulot.objects.create(
+            company=self.company, nomi="Ziravor", narxi=0, turi=self.kg, warehouse_type="semi_finished", miqdori=10,
+        )
+        add_retsept_row(self.company, self.mahsulot, ziravor, 0.1, ozgarmas=False, asosiy=False)
+        task = self._variable_task()
+        main = task.material_pickups.get()
+        self.assertFalse(task_service.weigh_task_pickup(main.id, self.pazanda, 0)["approved"])
+        _, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, 10)
+        self.assertIsNone(err, err)
+        expected = {p.komponent_id: p.expected_qty for p in task.material_pickups.all()}
+        self.assertEqual(expected, {self.gosht.id: 10, ziravor.id: 0.8, self.qadoq.id: 1})
+        _, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, 10)
+        self.assertIsNotNone(err)
+        self.gosht.refresh_from_db()
+        self.assertEqual(self.gosht.miqdori, 90)  # ikki marta ayirilmadi
+
+    def test_ombor_yetmasa_hech_narsa_saqlanmaydi(self):
+        task = self._variable_task()
+        self.qadoq.miqdori = 0
+        self.qadoq.save()
+        _, err = task_service.weigh_main_pickup(task.id, self.pazanda, self.company, 10)
+        self.assertIn("Qadoq", err)
+        self.gosht.refresh_from_db()
+        self.assertEqual(self.gosht.miqdori, 100)
+        self.assertEqual(task.material_pickups.count(), 1)
+
+    def test_faqat_bitta_asosiy(self):
+        boshqa = Mahsulot.objects.create(
+            company=self.company, nomi="Qo'y", narxi=0, turi=self.kg, warehouse_type="semi_finished", miqdori=10,
+        )
+        ok, err = add_retsept_row(self.company, self.mahsulot, boshqa, 1, asosiy=True)
+        self.assertTrue(ok, err)
+        rows = MahsulotRetsept.objects.filter(mahsulot=self.mahsulot, asosiy=True)
+        self.assertEqual([r.komponent_id for r in rows], [boshqa.id])
+        ok, _ = add_retsept_row(self.company, self.mahsulot, self.qadoq, 1, asosiy=True)
+        self.assertFalse(ok)  # dona — tarozida o'lchanmaydi
+
+    def test_asosiysiz_ozgaruvchan_vazifa_yaratilmaydi(self):
+        MahsulotRetsept.objects.filter(mahsulot=self.mahsulot).update(asosiy=False, ozgarmas=True)
+        _, err, _ = task_service.create_production_task(
+            self.company, self.mahsulot, 0, timezone.localdate(), self.ega, ozgaruvchan=True)
+        self.assertIn("asosiy", err)
+
+    def test_aniq_miqdor_oddiy_yakunlanadi(self):
+        task, err, _ = task_service.create_production_task(
+            self.company, self.mahsulot, 4, timezone.localdate(), self.ega, pazanda=self.pazanda)
+        self.assertIsNone(err, err)
+        self.assertEqual(task.material_pickups.get(komponent=self.gosht).expected_qty, 5)
+        self._ack_rest(task)
+        _, err = task_service.finish_weighed_task(task.id, self.pazanda, self.company, 4)
+        self.assertIsNotNone(err)
+        mq, err = task_service.confirm_task_finished_materials(task.id, self.pazanda, self.company)
+        self.assertIsNone(err, err)
+        self.assertEqual([x.dona_soni for x in Serial.objects.filter(batch=mq)], [4])
+
+    def test_veb_formalar(self):
+        backend = settings.AUTHENTICATION_BACKENDS[0]
+        self.client.force_login(self.ega, backend=backend)
+        h = {"HTTP_HOST": "gosht.stockfirm.uz"}
+        url = "/ishlab-chiqarish/vazifalar/"
+        with self.settings(ALLOWED_HOSTS=["*"], SECURE_SSL_REDIRECT=False):
+            self.assertContains(self.client.get(url, **h), 'data-tarozi="1"')
+            self.client.post(url, {"mahsulot": self.mahsulot.id, "miqdor_turi": "ozgaruvchan"}, **h)
+            self.assertTrue(ProductionTask.objects.get().ozgaruvchan)
+            self.client.post(url, {
+                "mahsulot": self.mahsulot.id, "miqdor_turi": "aniq", "rejalashtirilgan_miqdor": "3"}, **h)
+            self.assertEqual(ProductionTask.objects.get(ozgaruvchan=False).rejalashtirilgan_miqdor, 3)
+            self.assertContains(self.client.get(url, **h), "<td>O'zgaruvchan</td>")
+            product_url = f"/product/{self.mahsulot.id}/"
+            self.client.post(product_url, {
+                "action": "add_retsept_row", "komponent": self.gosht.id,
+                "norma_miqdor": "1.5", "ozgarmas": "asosiy"}, **h)
+            self.assertEqual(MahsulotRetsept.objects.get(komponent=self.gosht).norma_miqdor, 1.5)
+            self.assertContains(self.client.get(product_url, **h), "selected>Asosiy")
+            Pazanda.objects.filter(id=self.pazanda.id).update(rasmi="pazandalar/x.png")
+            ProductionTask.objects.update(pazanda=self.pazanda, status="claimed")
+            self.client.force_login(self.pz_user, backend=backend)
+            self.assertContains(self.client.get("/", **h), "Avval asosiy mahsulotni")
 
     def test_ozgarmas_komponent_reja_miqdoriga_kopaytirilmaydi(self):
         task, err, _ = task_service.create_production_task(
@@ -68,7 +158,7 @@ class TaroziBogliqTests(TestCase):
         )
         self.assertIsNone(err, err)
         expected = {p.komponent_id: p.expected_qty for p in task.material_pickups.all()}
-        self.assertEqual(expected[self.gosht.id], 5.0)   # o'zgaruvchan: 1.0 * 5
+        self.assertEqual(expected[self.gosht.id], 6.25)   # 1.25 * 5
         self.assertEqual(expected[self.qadoq.id], 1)     # o'zgarmas: doim 1 ta qadoq
 
     def test_norma_tahrirlanganda_ozgarmas_belgisi_saqlanadi(self):
@@ -122,18 +212,12 @@ class TaroziBogliqTests(TestCase):
         task.refresh_from_db()
         self.assertEqual(task.status, "materials_ready")
 
-    def test_oddiy_mahsulotni_tortib_yakunlab_bolmaydi(self):
+    def test_oddiy_mahsulotda_ozgaruvchan_rad_etiladi(self):
         ok, err = set_tarozi_bogliq(self.mahsulot, False)
         self.assertTrue(ok, err)
-        task = self._task_with_materials_ready()
-        mq, err = task_service.finish_weighed_task(task.id, self.pazanda, self.company, 4.5)
-        self.assertIsNone(mq)
-        self.assertIsNotNone(err)
-        # Eski oqim buzilmagan: veb "Ish bitdi" ishlaydi, vazifa QR skanerini kutadi.
-        mq, err = task_service.confirm_task_finished_materials(task.id, self.pazanda, self.company)
-        self.assertIsNone(err, err)
-        task.refresh_from_db()
-        self.assertEqual(task.status, "producing")
+        _, err, _ = task_service.create_production_task(
+            self.company, self.mahsulot, 0, timezone.localdate(), self.ega, ozgaruvchan=True)
+        self.assertIn("o'zgaruvchan emas", err)
 
     def test_set_tarozi_bogliq_cheklovlari(self):
         dona_mahsulot = Mahsulot.objects.create(
@@ -150,6 +234,23 @@ class TaroziBogliqTests(TestCase):
         self.assertFalse(ok)
         self.mahsulot.refresh_from_db()
         self.assertTrue(self.mahsulot.tarozi_bogliq)
+
+    def test_agent_api_asosiy_tortish(self):
+        task = self._variable_task()
+        token = _issue_badge_session_token(self.pz_user, self.company)
+        auth = {"HTTP_AUTHORIZATION": "Token agent-token-gosht"}
+
+        def pickups():
+            r = self.client.get("/api/agent/my-task-pickups/", {"session_token": token}, **auth)
+            return [x["material"] for x in r.json()["so_rovlar"]]
+
+        self.assertEqual(pickups(), [])
+        row = self.client.get("/api/agent/my-output-weighs/", {"session_token": token}, **auth).json()["vazifalar"][0]
+        self.assertEqual((row["tur"], row["id"], row["komponent"]), ("asosiy", task.id, "Xom go'sht"))
+        r = self.client.post(
+            f"/api/agent/task/{task.id}/main-weigh/", {"session_token": token, "measured_qty": "5"}, **auth)
+        self.assertTrue(r.json()["approved"], r.content)
+        self.assertEqual(pickups(), ["Qadoq"])
 
     def test_agent_api_enter_oqimi(self):
         task = self._task_with_materials_ready(miqdor=5)

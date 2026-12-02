@@ -324,6 +324,13 @@ def submit_output_weigh(server_url: str, token: str, task_id: int, session_token
     })
 
 
+def submit_main_weigh(server_url: str, token: str, task_id: int, session_token: str, measured_qty: float):
+    """O'zgaruvchan vazifaning asosiy xom ashyosi tortilib Enter bosilganda."""
+    return _post(server_url, token, f"/api/agent/task/{task_id}/main-weigh/", data={
+        "session_token": session_token, "measured_qty": measured_qty,
+    })
+
+
 def acknowledge_material_request(server_url: str, token: str, request_id: int, session_token: str):
     """Xodim "Qabul qildim" tugmasini bosganda chaqiriladi — so'rovning
     `acknowledged_at`ini belgilaydi (status'ga tegmaydi)."""

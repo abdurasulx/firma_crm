@@ -37,7 +37,7 @@ def recompute_baza_tannarx_from_bom(mahsulot):
 
 
 @transaction.atomic
-def add_retsept_row(company, mahsulot, komponent, norma_miqdor, ozgarmas=None):
+def add_retsept_row(company, mahsulot, komponent, norma_miqdor, ozgarmas=None, asosiy=None):
     """
     Retseptga komponent qo'shadi/yangilaydi. Narx maydoni yo'q — komponentning
     o'z tannarxi avtomatik ishlatiladi (`recompute_baza_tannarx_from_bom`
@@ -60,6 +60,17 @@ def add_retsept_row(company, mahsulot, komponent, norma_miqdor, ozgarmas=None):
     defaults = {'norma_miqdor': norma_miqdor}
     if ozgarmas is not None:
         defaults['ozgarmas'] = bool(ozgarmas)
+    if asosiy:
+        if not komponent.is_kg:
+            return False, "Asosiy o'zgaruvchan komponent tarozida o'lchanadigan (kg) bo'lishi kerak."
+        defaults['ozgarmas'] = False
+        # Bitta mahsulotda faqat BITTA asosiy — avvalgisi oddiy
+        # ("asosiyga qarab") komponentga aylanadi.
+        MahsulotRetsept.objects.filter(mahsulot=mahsulot, asosiy=True).exclude(
+            komponent=komponent,
+        ).update(asosiy=False)
+    if asosiy is not None:
+        defaults['asosiy'] = bool(asosiy)
     MahsulotRetsept.objects.update_or_create(
         company=company, mahsulot=mahsulot, komponent=komponent,
         defaults=defaults,

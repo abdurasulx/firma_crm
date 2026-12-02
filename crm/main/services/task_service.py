@@ -48,7 +48,7 @@ def is_weighable_birlik(birlik):
 
 def create_production_task(
     company, mahsulot, rejalashtirilgan_miqdor, sana, created_by, pazanda=None,
-    qadoq_hajmi=None, force_uneven_qadoq=False,
+    qadoq_hajmi=None, force_uneven_qadoq=False, ozgaruvchan=False,
 ):
     """Ega tomonidan "Vazifalar" panelida (ochiq pul — `pazanda=None`) yoki
     ishlab chiqaruvchining o'zi tomonidan (`pazanda` berilsa — o'ziga,
@@ -74,14 +74,15 @@ def create_production_task(
     if not bom_rows:
         return None, "Bu mahsulot uchun retsept (BOM) kiritilmagan — avval mahsulot sozlamalaridan retsept kiriting.", False
 
+    if ozgaruvchan:
+        return _create_variable_task(company, mahsulot, sana, created_by, pazanda)
+
     if rejalashtirilgan_miqdor <= 0:
         return None, "Rejalashtirilgan miqdor 0 dan katta bo'lishi kerak.", False
 
     if mahsulot.tarozi_bogliq:
-        # Taroziga bog'liq (o'zgaruvchan) mahsulot: 1 vazifa = 1 qadoq =
-        # 1 partiya. Kiritilgan miqdor faqat TAXMINIY reja (xom ashyo shu
-        # bo'yicha tortiladi) — haqiqiy miqdor oxirida tarozidan olinadi
-        # (`finish_weighed_task`).
+        # Aniq miqdor tanlangan: asosiy komponent ham shu miqdorga
+        # bo'ysunadi, vazifa oddiy mahsulotdek ("Ish bitdi" + QR) tugaydi.
         qadoq_hajmi = None
     elif mahsulot.serial_granularity == 'batch' and mahsulot.is_kg:
         # Kg mahsulot: ishlab chiqaruvchi necha kg (kasr ham mumkin, masalan 2.5)
@@ -118,6 +119,107 @@ def create_production_task(
                 expected_qty=row.kerakli_miqdor(rejalashtirilgan_miqdor),
             )
     return task, None, False
+
+
+def get_asosiy_row(company, mahsulot):
+    """Retseptning asosiy o'zgaruvchan qatori. Belgilanmagan bo'lsa, lekin
+    tarozida o'lchanadigan o'zgaruvchan komponent yagona bo'lsa — o'sha."""
+    rows = list(
+        MahsulotRetsept.objects.filter(company=company, mahsulot=mahsulot).select_related('komponent__turi')
+    )
+    asosiy = [r for r in rows if r.asosiy]
+    if not asosiy:
+        asosiy = [r for r in rows if not r.ozgarmas and r.komponent.is_kg]
+    return asosiy[0] if len(asosiy) == 1 else None
+
+
+def _create_variable_task(company, mahsulot, sana, created_by, pazanda):
+    """"O'zgaruvchan" vazifa: miqdor kiritilmaydi. Faqat asosiy komponent
+    qatori yaratiladi — qolganlari u tortilgach (`weigh_main_pickup`)."""
+    if not mahsulot.tarozi_bogliq:
+        return None, "Bu mahsulot o'zgaruvchan emas — aniq miqdor kiriting.", False
+    row = get_asosiy_row(company, mahsulot)
+    if not row:
+        return None, (
+            "Retseptda asosiy o'zgaruvchan mahsulot belgilanmagan — avval mahsulot retseptida "
+            "bitta komponentni \"Asosiy\" qilib belgilang."
+        ), False
+    with transaction.atomic():
+        claimed_at = timezone.now() if pazanda else None
+        task = ProductionTask.objects.create(
+            company=company, mahsulot=mahsulot, rejalashtirilgan_miqdor=0, ozgaruvchan=True,
+            sana=sana, created_by=created_by, status='claimed' if pazanda else 'open',
+            pazanda=pazanda, claimed_at=claimed_at,
+            muddat=_compute_muddat(mahsulot, claimed_at) if claimed_at else None,
+        )
+        TaskMaterialPickup.objects.create(task=task, komponent=row.komponent, expected_qty=0, asosiy=True)
+    return task, None, False
+
+
+def get_pending_main_weighs(pazanda, company):
+    """Asosiy komponenti hali tortilmagan o'zgaruvchan vazifalar."""
+    return list(
+        TaskMaterialPickup.objects.filter(
+            task__company=company, task__pazanda=pazanda, task__status='claimed',
+            asosiy=True, tasdiqlangan=False,
+        ).select_related('task__mahsulot', 'komponent__turi').order_by('task__created_at')
+    )
+
+
+@transaction.atomic
+def weigh_main_pickup(task_id, pazanda, company, measured_qty):
+    """Asosiy komponent istalgan miqdorda tortilib Enter bosilganda.
+    Mahsulot miqdori `tortilgan / norma` bo'lib, qolgan komponentlar shunga
+    qarab hisoblanadi ("o'zgarmas"lar o'zgarmaydi). Birortasi omborda
+    yetmasa hech narsa saqlanmaydi. (natija, xato_xabari) qaytaradi."""
+    if measured_qty is None or measured_qty <= 0:
+        return None, "Tarozida hech narsa yo'q — asosiy mahsulotni taroziga qo'ying."
+    measured_qty = round(float(measured_qty), 3)
+    task = ProductionTask.objects.select_for_update().filter(
+        id=task_id, company=company, pazanda=pazanda, ozgaruvchan=True, status='claimed',
+    ).select_related('mahsulot').first()
+    pickup = task and task.material_pickups.select_for_update().filter(asosiy=True, tasdiqlangan=False).first()
+    if not pickup:
+        return None, "Bu vazifaning asosiy mahsuloti allaqachon tortilgan yoki vazifa topilmadi."
+
+    rows = list(
+        MahsulotRetsept.objects.filter(company=company, mahsulot=task.mahsulot).select_related('komponent__turi')
+    )
+    main_row = next((r for r in rows if r.komponent_id == pickup.komponent_id), None)
+    if not main_row:
+        return None, "Asosiy mahsulot retseptdan o'chirilgan — egaga murojaat qiling."
+
+    miqdor = measured_qty / main_row.norma_miqdor
+    others = [(r.komponent, round(r.kerakli_miqdor(miqdor), 4)) for r in rows if r.id != main_row.id]
+    komponent = Mahsulot.objects.select_for_update().get(id=pickup.komponent_id)
+    yetmaydi = [
+        f"{k.nomi} (kerak: {kerak:g}, qoldiq: {k.miqdori:g})"
+        for k, kerak in [(komponent, measured_qty)] + others if k.miqdori < kerak
+    ]
+    if yetmaydi:
+        return None, f"Omborda yetarli emas: {', '.join(yetmaydi)}."
+
+    # Atomik qo'riqchi — Enter ikki marta bosilsa ham bir marta ayiriladi.
+    if not TaskMaterialPickup.objects.filter(id=pickup.id, tasdiqlangan=False).update(
+        tasdiqlangan=True, tasdiqlangan_at=timezone.now(),
+        expected_qty=measured_qty, measured_qty=measured_qty, poured_qty=measured_qty,
+    ):
+        return None, "Bu vazifaning asosiy mahsuloti allaqachon tortilgan."
+
+    old_qty = komponent.miqdori
+    komponent.miqdori = old_qty - measured_qty
+    komponent.save(update_fields=['miqdori'])
+    StockHistory.objects.create(
+        actor_user=None, company=company, mahsulot=komponent, event_type='RAW_APPROVED',
+        old_qty=old_qty, new_qty=komponent.miqdori, delta=-measured_qty,
+    )
+    for k, kerak in others:
+        TaskMaterialPickup.objects.create(task=task, komponent=k, expected_qty=kerak)
+
+    task.rejalashtirilgan_miqdor = round(miqdor, 3)
+    task.status = 'claimed' if others else 'materials_ready'
+    task.save(update_fields=['rejalashtirilgan_miqdor', 'status'])
+    return {'miqdor': measured_qty, 'materials_ready': not others, 'qolgan': len(others)}, None
 
 
 def claim_task(kod, pazanda, company):
@@ -174,6 +276,8 @@ def weigh_task_pickup(pickup_id, pazanda, measured_qty):
         ).filter(id=pickup_id, task__pazanda=pazanda, tasdiqlangan=False).first()
         if not pickup:
             return {'approved': False, 'detail': "So'rov topilmadi yoki allaqachon ko'rib chiqilgan."}
+        if pickup.asosiy:
+            return {'approved': False, 'detail': "Asosiy mahsulot Desktop Agent'da tarozida tortilib, Enter bilan tasdiqlanadi."}
 
         # "Hammasi yoki hech narsa" qoidasi (foydalanuvchi bilan
         # kelishilgan) — vazifadagi ISTALGAN komponent omborda yetarli
@@ -281,7 +385,7 @@ def weigh_task_pickup(pickup_id, pazanda, measured_qty):
         'poured': new_poured, 'remaining': 0, 'materials_ready': materials_ready,
         # Taroziga bog'liq mahsulot — keyingi qadam veb "Ish bitdi" emas,
         # Desktop Agent'da tayyor mahsulotni tortib Enter bosish.
-        'tarozi_bogliq': materials_ready and task.mahsulot.tarozi_bogliq,
+        'tarozi_bogliq': materials_ready and task.ozgaruvchan,
     }
 
 
@@ -307,12 +411,12 @@ def confirm_task_finished_materials(task_id, pazanda, company):
     bitta chaqiruvchi uchun muvaffaqiyatli bo'ladi, chunki DB darajasidagi
     yagona yozish amali sifatida bajariladi."""
     if ProductionTask.objects.filter(
-        id=task_id, company=company, pazanda=pazanda, mahsulot__tarozi_bogliq=True,
+        id=task_id, company=company, pazanda=pazanda, ozgaruvchan=True,
     ).exists():
-        # Taroziga bog'liq mahsulot — haqiqiy miqdor tarozidan olinishi
+        # O'zgaruvchan vazifa — haqiqiy miqdor tarozidan olinishi
         # shart, shuning uchun veb "Ish bitdi" bu yerda ishlamaydi.
         return None, (
-            "Bu mahsulot taroziga bog'liq — tayyor mahsulotni Desktop Agent'da "
+            "Bu o'zgaruvchan (taroziga bog'liq) vazifa — tayyor mahsulotni Desktop Agent'da "
             "taroziga qo'yib, Enter tugmasini bosing."
         )
     updated = ProductionTask.objects.filter(
@@ -331,7 +435,7 @@ def get_pending_output_weighs(pazanda, company):
     yakunlanishini kutmoqda (`finish_weighed_task`)."""
     return list(
         ProductionTask.objects.filter(
-            company=company, pazanda=pazanda, status='materials_ready', mahsulot__tarozi_bogliq=True,
+            company=company, pazanda=pazanda, status='materials_ready', ozgaruvchan=True,
         ).select_related('mahsulot', 'mahsulot__turi').order_by('created_at')
     )
 
@@ -354,7 +458,7 @@ def finish_weighed_task(task_id, pazanda, company, measured_qty):
     measured_qty = round(float(measured_qty), 3)
     updated = ProductionTask.objects.filter(
         id=task_id, company=company, pazanda=pazanda, status='materials_ready',
-        mahsulot__tarozi_bogliq=True,
+        ozgaruvchan=True,
     ).update(status='producing')
     if not updated:
         return None, "Bu vazifa hozir tortib yakunlash uchun mos holatda emas."
@@ -534,8 +638,8 @@ def finish_production_task_service(task, actor=None, actual_count=None):
         )['t'] or 0
 
     shortfall = max(task.rejalashtirilgan_miqdor - actual_count, 0)
-    if mahsulot.tarozi_bogliq:
-        # Taroziga bog'liq mahsulotda reja faqat taxminiy — haqiqiy miqdor
+    if task.ozgaruvchan:
+        # O'zgaruvchan vazifada reja faqat taxminiy — haqiqiy miqdor
         # tarozidan olinadi, kam chiqqani uchun shtraf hozircha yo'q.
         shortfall = 0
     penalty = Decimal(str(shortfall)) * Decimal(str(mahsulot.baza_tannarx))

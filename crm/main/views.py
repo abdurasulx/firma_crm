@@ -1146,7 +1146,7 @@ def main(request):
                 t.pickup_details = []
                 if t.status == 'claimed':
                     for p in TaskMaterialPickup.objects.filter(
-                        task=t, tasdiqlangan=False,
+                        task=t, tasdiqlangan=False, asosiy=False,
                     ).select_related('komponent', 'komponent__turi'):
                         kerak = p.expected_qty - p.poured_qty
                         t.pickup_details.append({
@@ -1180,8 +1180,10 @@ def main(request):
             # tasdiqlanadi.
             payload['pending_pickups'] = [
                 p for p in pending_pickups
-                if not task_service.is_weighable_birlik(p.komponent.turi.nomi if p.komponent.turi else '')
-                or not request.company.tarozi_majburiy
+                if not p.asosiy and (
+                    not task_service.is_weighable_birlik(p.komponent.turi.nomi if p.komponent.turi else '')
+                    or not request.company.tarozi_majburiy
+                )
             ]
             # Foydalanuvchi topdi: kg birlikdagi kichik miqdorlar
             # (masalan 0.03 kg) `floatformat:0` bilan "0 Kg" bo'lib
@@ -2321,10 +2323,13 @@ def seemahsulot(request, mahsulot_id):
                 norma_miqdor = float(request.POST.get('norma_miqdor') or 0)
             except ValueError:
                 norma_miqdor = 0
-            # `ozgarmas` — "0"/"1"; yuborilmagan bo'lsa mavjud belgi saqlanadi.
+            # `ozgarmas` — "0"/"1"/"asosiy"; yuborilmagan bo'lsa mavjud belgi saqlanadi.
             ozgarmas_raw = request.POST.get('ozgarmas')
             ozgarmas = None if ozgarmas_raw is None else ozgarmas_raw == '1'
-            ok, err = add_retsept_row(request.company, mahsulot, komponent, norma_miqdor, ozgarmas=ozgarmas)
+            asosiy = None if ozgarmas_raw is None else ozgarmas_raw == 'asosiy'
+            ok, err = add_retsept_row(
+                request.company, mahsulot, komponent, norma_miqdor, ozgarmas=ozgarmas, asosiy=asosiy,
+            )
             if ok:
                 messages.success(request, "Retsept qatori saqlandi.")
             else:

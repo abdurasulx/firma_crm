@@ -51,7 +51,7 @@
                 {% for task in tasks %}
                 <tr>
                     <td>{{ task.mahsulot.nomi }}</td>
-                    <td>{{ task.rejalashtirilgan_miqdor|floatformat:0 }}</td>
+                    <td>{% if task.ozgaruvchan and not task.rejalashtirilgan_miqdor %}O'zgaruvchan{% else %}{{ task.rejalashtirilgan_miqdor|floatformat:-2 }}{% endif %}</td>
                     <td>{{ task.sana|date:"d.m.Y" }}</td>
                     <td>{{ task.pazanda.user.tuliq_ismi|default:"—" }}</td>
                     <td>
@@ -96,7 +96,7 @@
             <select class="field" name="mahsulot" id="taskMahsulotSelect" required>
                 <option value="">— tanlang —</option>
                 {% for m in mahsulotlar %}
-                <option value="{{ m.id }}" data-granularity="{{ m.serial_granularity }}" data-kg="{% if m.is_kg %}1{% endif %}">{{ m.nomi }}</option>
+                <option value="{{ m.id }}" data-granularity="{{ m.serial_granularity }}" data-kg="{% if m.is_kg %}1{% endif %}" data-tarozi="{% if m.tarozi_bogliq %}1{% endif %}">{{ m.nomi }}</option>
                 {% endfor %}
             </select>
             {% if not mahsulotlar %}
@@ -105,7 +105,14 @@
             </div>
             {% endif %}
         </label>
-        <label style="display:block; margin-bottom:14px;">
+        <label id="taskMiqdorTuriRow" style="display:none; margin-bottom:14px;">
+            <div style="font-weight:800; margin-bottom:8px;">Miqdor turi</div>
+            <select class="field" name="miqdor_turi" id="taskMiqdorTuri">
+                <option value="ozgaruvchan">O'zgaruvchan (tarozidan olinadi)</option>
+                <option value="aniq">Aniq miqdor</option>
+            </select>
+        </label>
+        <label id="taskMiqdorRow" style="display:block; margin-bottom:14px;">
             <div style="font-weight:800; margin-bottom:8px;">Rejalashtirilgan miqdor</div>
             <input class="field" type="number" name="rejalashtirilgan_miqdor" min="0.01" step="0.01" placeholder="Masalan: 100" required>
         </label>
@@ -139,13 +146,23 @@
         var qadoqRow = document.getElementById('taskQadoqHajmiRow');
         var forceRow = document.getElementById('taskForceUnevenRow');
         if (select) {
+            var turi = document.getElementById('taskMiqdorTuri');
             function toggle() {
                 var opt = select.options[select.selectedIndex];
                 var isBatch = opt && opt.getAttribute('data-granularity') === 'batch' && !opt.getAttribute('data-kg');
                 qadoqRow.style.display = isBatch ? 'block' : 'none';
                 forceRow.style.display = isBatch ? 'block' : 'none';
+                var tarozi = !!(opt && opt.getAttribute('data-tarozi'));
+                turi.disabled = !tarozi;
+                document.getElementById('taskMiqdorTuriRow').style.display = tarozi ? 'block' : 'none';
+                var ozg = tarozi && turi.value === 'ozgaruvchan';
+                var row = document.getElementById('taskMiqdorRow');
+                var inp = row.querySelector('input');
+                row.style.display = ozg ? 'none' : 'block';
+                inp.required = !ozg; inp.disabled = ozg;
             }
             select.addEventListener('change', toggle);
+            turi.addEventListener('change', toggle);
             toggle();
         }
 

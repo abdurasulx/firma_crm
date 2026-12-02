@@ -602,11 +602,18 @@
                 <label style="display:block; font-size:12px; font-weight:700; color:var(--text-light); margin-bottom:6px;">Mahsulot</label>
                 <select name="mahsulot" id="pzTaskMahsulotSelect" required style="width:100%; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
                     {% for m in task_mahsulotlar %}
-                    <option value="{{ m.id }}" data-granularity="{{ m.serial_granularity }}" data-kg="{% if m.is_kg %}1{% endif %}">{{ m.nomi }}</option>
+                    <option value="{{ m.id }}" data-granularity="{{ m.serial_granularity }}" data-kg="{% if m.is_kg %}1{% endif %}" data-tarozi="{% if m.tarozi_bogliq %}1{% endif %}">{{ m.nomi }}</option>
                     {% endfor %}
                 </select>
             </div>
-            <div style="min-width:140px;">
+            <div id="pzTaskMiqdorTuriRow" style="display:none; min-width:180px;">
+                <label style="display:block; font-size:12px; font-weight:700; color:var(--text-light); margin-bottom:6px;">Miqdor turi</label>
+                <select name="miqdor_turi" id="pzTaskMiqdorTuri" style="width:100%; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
+                    <option value="ozgaruvchan">O'zgaruvchan (tarozidan)</option>
+                    <option value="aniq">Aniq miqdor</option>
+                </select>
+            </div>
+            <div id="pzTaskMiqdorRow" style="min-width:140px;">
                 <label style="display:block; font-size:12px; font-weight:700; color:var(--text-light); margin-bottom:6px;">Miqdor</label>
                 <input type="number" name="rejalashtirilgan_miqdor" min="0.01" step="0.01" placeholder="Masalan: 100" required style="width:100%; padding:10px; border-radius:8px; border:1px solid #e2e8f0;">
             </div>
@@ -631,13 +638,23 @@
                 var qadoqRow = document.getElementById('pzTaskQadoqHajmiRow');
                 var forceRow = document.getElementById('pzTaskForceUnevenRow');
                 if (!select) return;
+                var turi = document.getElementById('pzTaskMiqdorTuri');
                 function toggle() {
                     var opt = select.options[select.selectedIndex];
                     var isBatch = opt && opt.getAttribute('data-granularity') === 'batch' && !opt.getAttribute('data-kg');
                     qadoqRow.style.display = isBatch ? 'block' : 'none';
                     forceRow.style.display = isBatch ? 'block' : 'none';
+                    var tarozi = !!(opt && opt.getAttribute('data-tarozi'));
+                    turi.disabled = !tarozi;
+                    document.getElementById('pzTaskMiqdorTuriRow').style.display = tarozi ? 'block' : 'none';
+                    var ozg = tarozi && turi.value === 'ozgaruvchan';
+                    var row = document.getElementById('pzTaskMiqdorRow');
+                    var inp = row.querySelector('input');
+                    row.style.display = ozg ? 'none' : 'block';
+                    inp.required = !ozg; inp.disabled = ozg;
                 }
                 select.addEventListener('change', toggle);
+                turi.addEventListener('change', toggle);
                 toggle();
             })();
         </script>
@@ -734,7 +751,7 @@
             <div class="act-dot send"><i class="fa-solid fa-industry"></i></div>
             <div class="act-info">
                 <div class="act-title">{{ task.mahsulot.nomi }}</div>
-                <div class="act-sub">{{ task.rejalashtirilgan_miqdor|floatformat:0 }} dona — {{ task.sana|date:"d.m.Y" }}</div>
+                <div class="act-sub">{% if task.ozgaruvchan and not task.rejalashtirilgan_miqdor %}O'zgaruvchan{% else %}{{ task.rejalashtirilgan_miqdor|floatformat:-2 }} {{ task.mahsulot.turi.nomi }}{% endif %} — {{ task.sana|date:"d.m.Y" }}</div>
             </div>
         </div>
         {% empty %}
@@ -764,11 +781,13 @@
                 </div>
                 {% endif %}
                 <div class="act-sub">
-                    {{ task.rejalashtirilgan_miqdor|floatformat:0 }} dona
+                    {% if task.ozgaruvchan and not task.rejalashtirilgan_miqdor %}O'zgaruvchan{% else %}{{ task.rejalashtirilgan_miqdor|floatformat:-2 }} {{ task.mahsulot.turi.nomi }}{% endif %}
                     &nbsp;·&nbsp;
-                    {% if task.status == 'claimed' %}
+                    {% if task.status == 'claimed' and task.ozgaruvchan and not task.rejalashtirilgan_miqdor %}
+                    <span style="color:#b45309;font-weight:600;">⚖ Avval asosiy mahsulotni Desktop Agent'da tortib, Enter bosing</span>
+                    {% elif task.status == 'claimed' %}
                     <span style="color:#b45309;font-weight:600;">⏳ Xom ashyoni Desktop Agent'da tarozida tortib oling</span>
-                    {% elif task.status == 'materials_ready' and task.mahsulot.tarozi_bogliq %}
+                    {% elif task.status == 'materials_ready' and task.ozgaruvchan %}
                     <span style="color:#9a3412;font-weight:600;">⚖ Xom ashyo tortildi — tayyor mahsulotni Desktop Agent'da taroziga qo'yib, Enter bosing</span>
                     {% elif task.status == 'materials_ready' %}
                     <span style="color:#9a3412;font-weight:600;">📦 Xom ashyo tortildi — mahsulotni tayyorlab bo'lgach "Ish bitdi"ni bosing</span>
@@ -779,7 +798,7 @@
                         ⚙ Ishlab chiqildi: {{ task.produced_count }}/{{ task.rejalashtirilgan_miqdor|floatformat:0 }}
                     </span>
                     {% elif task.status == 'done' %}
-                    <span style="color:#16a34a;font-weight:600;">✓ Bajarildi ({{ task.produced_count }}/{{ task.rejalashtirilgan_miqdor|floatformat:0 }})</span>
+                    <span style="color:#16a34a;font-weight:600;">✓ Bajarildi ({{ task.produced_count }}{% if not task.ozgaruvchan %}/{{ task.rejalashtirilgan_miqdor|floatformat:-2 }}{% endif %})</span>
                     {% else %}
                     <span style="color:#64748b;font-weight:600;">Bekor qilindi</span>
                     {% endif %}
@@ -797,7 +816,7 @@
                 </div>
                 {% endif %}
             </div>
-            {% if task.status == 'materials_ready' and task.mahsulot.tarozi_bogliq %}
+            {% if task.status == 'materials_ready' and task.ozgaruvchan %}
             {# Taroziga bog'liq — "Ish bitdi" yo'q, Desktop Agent'da Enter bilan yakunlanadi #}
             {% elif task.status == 'materials_ready' %}
             <form method="post" action="{% url 'pz_confirm_task_finished' task.id %}" style="margin-left:auto;">
